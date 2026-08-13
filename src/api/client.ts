@@ -1,5 +1,6 @@
 import type {
   AddChildRequest,
+  ApproveInviteRequestResponse,
   CreateContributionTreeRequest,
   CreateFamilyRequest,
   CreateIndividualRequest,
@@ -12,9 +13,12 @@ import type {
   Individual,
   IndividualRelationships,
   InvitePreviewResponse,
+  InviteRequestResponse,
   InviteResponse,
   MeResponse,
   RecognizedTree,
+  RequestInviteRequest,
+  RequestInviteResponse,
   TreeResponse,
   UpdateIndividualRequest,
 } from "./types";
@@ -90,6 +94,29 @@ export const api = {
 
   revokeInvite: (id: string) =>
     request<void>(`/invites/${id}`, { method: "DELETE" }),
+
+  requestInvite: (body: RequestInviteRequest) =>
+    request<RequestInviteResponse>("/invite-requests", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  listInviteRequests: () =>
+    request<InviteRequestResponse[]>("/invite-requests"),
+
+  approveInviteRequest: (id: string, body?: { expiresInDays?: number }) =>
+    request<ApproveInviteRequestResponse>(
+      `/invite-requests/${encodeURIComponent(id)}/approve`,
+      {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      },
+    ),
+
+  rejectInviteRequest: (id: string) =>
+    request<void>(`/invite-requests/${encodeURIComponent(id)}/reject`, {
+      method: "POST",
+    }),
 
   listTrees: () => request<TreeResponse[]>("/trees"),
 

@@ -102,6 +102,70 @@ select {
   text-align: center;
 }
 
+.contrib-landing {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+.contrib-landing__lead {
+  margin: 0.5rem 0 1.5rem;
+}
+
+.contrib-landing__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.contrib-landing__required {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.contrib-landing__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(100%, 22rem);
+  text-align: left;
+}
+
+.contrib-landing__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+}
+
+.contrib-landing__form input {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.contrib-landing__success {
+  max-width: 22rem;
+}
+
+.admin__info {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 0.9rem;
+}
+
+.admin__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -1461,6 +1525,9 @@ select {
 .admin__main--shell {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
 }
 
 .admin__panel {

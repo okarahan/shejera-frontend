@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { InviteResponse, MeResponse, UserRole } from "../api/types";
-import { AppShell } from "./AppShell";
+import type {
+  InviteRequestResponse,
+  InviteResponse,
+  MeResponse,
+  UserRole,
+} from "../api/types";
+import { AppShell, type AppShellSection } from "./AppShell";
 
 export type AdminSection = "list" | "invite";
 
 interface AdminPageProps {
   me: MeResponse;
   section: AdminSection;
+}
+
+function shellSection(section: AdminSection): AppShellSection {
+  return section === "invite" ? "admin-invite" : "admin-list";
 }
 
 function inviteLink(inv: InviteResponse): string | null {
@@ -37,8 +46,24 @@ function contributionLabel(status: string | null | undefined): string {
   return status;
 }
 
+function requestStatusLabel(status: string): string {
+  if (status === "pending") return "Bekliyor";
+  if (status === "approved") return "Onaylandı";
+  if (status === "rejected") return "Reddedildi";
+  return status;
+}
+
+function formatWhen(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("tr-TR");
+  } catch {
+    return iso;
+  }
+}
+
 export function AdminPage({ me, section }: AdminPageProps) {
   const [invites, setInvites] = useState<InviteResponse[]>([]);
+  const [requests, setRequests] = useState<InviteRequestResponse[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -46,27 +71,50 @@ export function AdminPage({ me, section }: AdminPageProps) {
   const [lastCreated, setLastCreated] = useState<InviteResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refreshInvites = useCallback(async () => {
     setInvites(await api.listInvites());
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    const [nextInvites, nextRequests] = await Promise.all([
+      api.listInvites(),
+      api.listInviteRequests(),
+    ]);
+    setInvites(nextInvites);
+    setRequests(nextRequests);
   }, []);
 
   useEffect(() => {
     if (!me.canManageInvites) return;
-    void refresh().catch((err) =>
+    if (section === "invite") {
+      void refreshInvites().catch((err) =>
+        setError(err instanceof Error ? err.message : "Yükleme başarısız"),
+      );
+      return;
+    }
+    void refreshAll().catch((err) =>
       setError(err instanceof Error ? err.message : "Yükleme başarısız"),
     );
-  }, [me.canManageInvites, refresh]);
+  }, [me.canManageInvites, refreshAll, refreshInvites, section]);
 
   const selected = useMemo(
     () => invites.find((i) => i.id === selectedId) ?? null,
     [invites, selectedId],
   );
 
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === "pending"),
+    [requests],
+  );
+
   async function create() {
     setBusy(true);
     setError(null);
+    setInfo(null);
     setCopied(false);
     try {
       const created = await api.createInvite({
@@ -86,8 +134,7 @@ export function AdminPage({ me, section }: AdminPageProps) {
       }
       setEmail("");
       setDisplayName("");
-      await refresh();
-      // Stay on this page so the link can be copied (token is only returned once).
+      await refreshInvites();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Oluşturma başarısız");
     } finally {
@@ -112,6 +159,52 @@ export function AdminPage({ me, section }: AdminPageProps) {
     }
   }
 
+  async function approveRequest(id: string) {
+    setActionId(id);
+    setError(null);
+    setInfo(null);
+    setCopied(false);
+    try {
+      const result = await api.approveInviteRequest(id);
+      setLastCreated(result.invite);
+      const link = inviteLink(result.invite);
+      if (link) {
+        try {
+          sessionStorage.setItem(
+            `shejera-invite-link:${result.invite.id}`,
+            link,
+          );
+        } catch {
+          /* ignore */
+        }
+      }
+      setInfo(
+        result.emailSent
+          ? `Onaylandı; katkı bağlantısı ${result.request.email} adresine e-posta ile gönderildi.`
+          : `Onaylandı; e-posta gönderilemedi (SMTP yok veya hata). Bağlantıyı kopyalayıp elle gönder.`,
+      );
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Onay başarısız");
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function rejectRequest(id: string) {
+    setActionId(id);
+    setError(null);
+    setInfo(null);
+    try {
+      await api.rejectInviteRequest(id);
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Red başarısız");
+    } finally {
+      setActionId(null);
+    }
+  }
+
   if (!me.canManageInvites) {
     return (
       <div className="app app--centered">
@@ -125,13 +218,10 @@ export function AdminPage({ me, section }: AdminPageProps) {
   }
 
   return (
-    <AppShell
-      me={me}
-      section={section === "invite" ? "admin-invite" : "admin-list"}
-      defaultNavOpen
-    >
+    <AppShell me={me} section={shellSection(section)} defaultNavOpen>
       <div className="admin__main admin__main--shell">
         {error && <p className="error-banner">{error}</p>}
+        {info && <p className="admin__info">{info}</p>}
 
         {section === "invite" && (
           <div className="admin__panel">
@@ -206,45 +296,134 @@ export function AdminPage({ me, section }: AdminPageProps) {
         )}
 
         {section === "list" && !selected && (
-          <div className="admin__panel">
-            <h2>Davet edilen kişiler</h2>
-            <div className="admin__table-wrap">
-              <table className="admin__table">
-                <thead>
-                  <tr>
-                    <th>Ad</th>
-                    <th>Kod</th>
-                    <th>Kabul etti</th>
-                    <th>Katkı gönderildi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invites.length === 0 && (
+          <>
+            <div className="admin__panel">
+              <h2>
+                Davet talepleri
+                {pendingRequests.length > 0
+                  ? ` (${pendingRequests.length})`
+                  : ""}
+              </h2>
+              <p className="muted">
+                <code>/contrib</code> talepleri. Onaylayınca davet oluşur ve onay
+                e-postası (katkı bağlantısı) gider. „Davet et“ ile oluşturulan
+                davetler e-posta göndermez — sadece bağlantı kopyalanır.
+              </p>
+              <div className="admin__table-wrap">
+                <table className="admin__table">
+                  <thead>
                     <tr>
-                      <td colSpan={4} className="muted">
-                        Henüz davet yok.{" "}
-                        <a href="/admin/invite">Şimdi davet et</a>
-                      </td>
+                      <th>Ad</th>
+                      <th>E-posta</th>
+                      <th>Tarih</th>
+                      <th>Durum</th>
+                      <th />
                     </tr>
-                  )}
-                  {invites.map((inv) => (
-                    <tr
-                      key={inv.id}
-                      className="admin__table-row"
-                      onClick={() => setSelectedId(inv.id)}
-                    >
-                      <td>{inv.displayName}</td>
-                      <td>
-                        <code>{inv.code ?? inv.id.slice(0, 8)}</code>
-                      </td>
-                      <td>{acceptedLabel(inv.status)}</td>
-                      <td>{contributionLabel(inv.contributionTreeStatus)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {requests.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="muted">
+                          Henüz talep yok.
+                        </td>
+                      </tr>
+                    )}
+                    {requests.map((req) => (
+                      <tr key={req.id}>
+                        <td>{req.displayName}</td>
+                        <td>{req.email}</td>
+                        <td>{formatWhen(req.createdAt)}</td>
+                        <td>{requestStatusLabel(req.status)}</td>
+                        <td>
+                          {req.status === "pending" ? (
+                            <div className="admin__row-actions">
+                              <button
+                                type="button"
+                                className="btn btn--primary"
+                                disabled={actionId === req.id}
+                                onClick={() => void approveRequest(req.id)}
+                              >
+                                {actionId === req.id ? "…" : "Onayla"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn--ghost"
+                                disabled={actionId === req.id}
+                                onClick={() => void rejectRequest(req.id)}
+                              >
+                                Reddet
+                              </button>
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {lastCreated && inviteLink(lastCreated) && (
+                <div className="invite-link-box">
+                  <p>
+                    <strong>Son oluşturulan davet bağlantısı</strong> (yalnızca
+                    bir kez gösterilir):
+                  </p>
+                  <p className="invite-link">
+                    <code>{inviteLink(lastCreated)}</code>
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => {
+                      const link = inviteLink(lastCreated);
+                      if (link) void copyText(link);
+                    }}
+                  >
+                    {copied ? "Kopyalandı" : "Bağlantıyı kopyala"}
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+
+            <div className="admin__panel">
+              <h2>Davet edilen kişiler</h2>
+              <div className="admin__table-wrap">
+                <table className="admin__table">
+                  <thead>
+                    <tr>
+                      <th>Ad</th>
+                      <th>Kod</th>
+                      <th>Kabul etti</th>
+                      <th>Katkı gönderildi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invites.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="muted">
+                          Henüz davet yok.{" "}
+                          <a href="/admin/invite">Şimdi davet et</a>
+                        </td>
+                      </tr>
+                    )}
+                    {invites.map((inv) => (
+                      <tr
+                        key={inv.id}
+                        className="admin__table-row"
+                        onClick={() => setSelectedId(inv.id)}
+                      >
+                        <td>{inv.displayName}</td>
+                        <td>
+                          <code>{inv.code ?? inv.id.slice(0, 8)}</code>
+                        </td>
+                        <td>{acceptedLabel(inv.status)}</td>
+                        <td>{contributionLabel(inv.contributionTreeStatus)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
         )}
 
         {section === "list" && selected && (
@@ -328,7 +507,7 @@ export function AdminPage({ me, section }: AdminPageProps) {
                 onClick={() =>
                   void api
                     .revokeInvite(selected.id)
-                    .then(refresh)
+                    .then(refreshInvites)
                     .then(() => setSelectedId(null))
                 }
               >

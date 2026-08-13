@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { MeResponse } from "../api/types";
 
-export type AppShellSection = "dashboard" | "admin-list" | "admin-invite";
+export type AppShellSection =
+  | "dashboard"
+  | "admin-list"
+  | "admin-invite";
 
 interface AppShellProps {
   me: MeResponse;

@@ -3,6 +3,7 @@ import { api, setActiveTreeId } from "./api/client";
 import type { MeResponse, TreeResponse } from "./api/types";
 import { AdminPage, type AdminSection } from "./components/AdminPage";
 import { ContribHubPage } from "./components/ContribHubPage";
+import { ContribLandingPage } from "./components/ContribLandingPage";
 import { ContribTreePage } from "./components/ContribTreePage";
 import { InvitePage } from "./components/InvitePage";
 import { MainTreePage } from "./components/MainTreePage";
@@ -11,6 +12,7 @@ function adminSectionFromPath(): AdminSection | null {
   const path = window.location.pathname.replace(/\/$/, "") || "/";
   if (path === "/admin") return "list";
   if (path === "/admin/list") return "list";
+  if (path === "/admin/requests") return "list";
   if (path === "/admin/invite") return "invite";
   return null;
 }
@@ -277,14 +279,15 @@ export default function Root() {
   }
 
   if (!me) {
+    if (isContribSurface) {
+      return <ContribLandingPage authError={authError} />;
+    }
     return (
       <div className="app app--centered">
         <h1>Shejera</h1>
         <p className="error-banner">{authError ?? "Oturum açılmadı"}</p>
         <p className="muted">
-          {isContribSurface
-            ? "Lütfen kişisel davet bağlantını aç."
-            : "Yerel: backend + yönetici oturumu. Canlıda: Authelia `/` önünde."}
+          Yerel: backend + yönetici oturumu. Canlıda: Authelia `/` önünde.
         </p>
       </div>
     );

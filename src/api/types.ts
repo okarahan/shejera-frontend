@@ -208,6 +208,33 @@ export interface CreateInviteRequest {
   expiresInDays?: number;
 }
 
+export interface RequestInviteRequest {
+  email: string;
+  displayName?: string;
+}
+
+export interface RequestInviteResponse {
+  ok: boolean;
+  message: string;
+  emailSent?: boolean;
+}
+
+export interface InviteRequestResponse {
+  id: string;
+  email: string;
+  displayName: string;
+  status: "pending" | "approved" | "rejected" | string;
+  createdAt: string;
+  resolvedAt?: string | null;
+  inviteId?: string | null;
+}
+
+export interface ApproveInviteRequestResponse {
+  request: InviteRequestResponse;
+  invite: InviteResponse;
+  emailSent: boolean;
+}
+
 export interface TreeResponse {
   id: string;
   name: string;
