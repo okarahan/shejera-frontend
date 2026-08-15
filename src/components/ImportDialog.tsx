@@ -21,7 +21,6 @@ type StepStatus = "pending" | "current" | "done";
 
 const GUIDE_STEPS = ["Bilgi", "e-Devlet", "İndir"] as const;
 const UPLOAD_STEPS = ["Dosya seç", "Yükle", "İşleme başla"] as const;
-const STEPS = [...GUIDE_STEPS, ...UPLOAD_STEPS] as const;
 
 interface ImportDialogProps {
   onClose: () => void;
