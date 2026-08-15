@@ -1,12 +1,27 @@
 import { useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ImportUploadResponse } from "../api/types";
+import {
+  DisclaimerStep,
+  EdevletOpenStep,
+  ExportDemoStep,
+} from "./EdevletGuide";
 
-type Phase = "pick" | "uploaded" | "processing" | "done" | "error";
+type Phase =
+  | "disclaimer"
+  | "edevlet"
+  | "exportDemo"
+  | "pick"
+  | "uploaded"
+  | "processing"
+  | "done"
+  | "error";
 
 type StepStatus = "pending" | "current" | "done";
 
-const STEPS = ["Dosya seç", "Yükle", "İşleme başla"] as const;
+const GUIDE_STEPS = ["Bilgi", "e-Devlet", "İndir"] as const;
+const UPLOAD_STEPS = ["Dosya seç", "Yükle", "İşleme başla"] as const;
+const STEPS = [...GUIDE_STEPS, ...UPLOAD_STEPS] as const;
 
 interface ImportDialogProps {
   onClose: () => void;
@@ -14,63 +29,134 @@ interface ImportDialogProps {
   onCommitted: (treeId: string) => void | Promise<void>;
 }
 
+function isGuidePhase(phase: Phase): boolean {
+  return (
+    phase === "disclaimer" || phase === "edevlet" || phase === "exportDemo"
+  );
+}
+
 function stepStatuses(
   phase: Phase,
   hasFile: boolean,
   uploading: boolean,
 ): StepStatus[] {
-  if (phase === "done") {
-    return ["done", "done", "done"];
+  const done3: StepStatus[] = ["done", "done", "done"];
+  switch (phase) {
+    case "disclaimer":
+      return ["current", "pending", "pending", "pending", "pending", "pending"];
+    case "edevlet":
+      return ["done", "current", "pending", "pending", "pending", "pending"];
+    case "exportDemo":
+      return ["done", "done", "current", "pending", "pending", "pending"];
+    case "pick":
+      if (uploading || hasFile) {
+        return [...done3, "done", "current", "pending"];
+      }
+      return [...done3, "current", "pending", "pending"];
+    case "uploaded":
+    case "processing":
+    case "error":
+      return [...done3, "done", "done", "current"];
+    case "done":
+      return ["done", "done", "done", "done", "done", "done"];
   }
-  if (phase === "processing" || phase === "error") {
-    return ["done", "done", phase === "error" ? "current" : "current"];
-  }
-  if (phase === "uploaded") {
-    return ["done", "done", "current"];
-  }
-  // pick
-  if (uploading) {
-    return ["done", "current", "pending"];
-  }
-  if (hasFile) {
-    return ["done", "current", "pending"];
-  }
-  return ["current", "pending", "pending"];
+}
+
+function groupState(statuses: StepStatus[]): {
+  indir: "pending" | "current" | "done";
+  yukle: "pending" | "current" | "done";
+} {
+  const indir = statuses.slice(0, 3);
+  const yukle = statuses.slice(3, 6);
+  const summarize = (slice: StepStatus[]) => {
+    if (slice.every((s) => s === "done")) return "done" as const;
+    if (slice.some((s) => s === "current" || s === "done")) {
+      return "current" as const;
+    }
+    return "pending" as const;
+  };
+  return { indir: summarize(indir), yukle: summarize(yukle) };
+}
+
+function StepperGroup({
+  title,
+  labels,
+  statuses,
+  startIndex,
+  state,
+}: {
+  title: string;
+  labels: readonly string[];
+  statuses: StepStatus[];
+  startIndex: number;
+  state: "pending" | "current" | "done";
+}) {
+  return (
+    <div
+      className={`import-stepper__group import-stepper__group--${state}`}
+      aria-label={title}
+    >
+      <div className="import-stepper__group-head">
+        <span className="import-stepper__group-title">{title}</span>
+        <span className="import-stepper__group-line" aria-hidden />
+      </div>
+      <ol className="import-stepper__steps">
+        {labels.map((label, offset) => {
+          const index = startIndex + offset;
+          const status = statuses[index];
+          const lineFilled = status === "done";
+          const isLast = offset === labels.length - 1;
+
+          return (
+            <li
+              key={label}
+              className={`import-stepper__step import-stepper__step--${status}`}
+            >
+              <div className="import-stepper__row">
+                <span className="import-stepper__dot" aria-hidden>
+                  {status === "done" ? "✓" : index + 1}
+                </span>
+                {!isLast && (
+                  <span
+                    className={`import-stepper__line${lineFilled ? " import-stepper__line--done" : ""}`}
+                    aria-hidden
+                  />
+                )}
+              </div>
+              <span className="import-stepper__label">{label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
 }
 
 function ImportStepper({ statuses }: { statuses: StepStatus[] }) {
-  return (
-    <ol className="import-stepper" aria-label="Import adımları">
-      {STEPS.map((label, index) => {
-        const status = statuses[index];
-        const lineFilled = statuses[index] === "done";
+  const groups = groupState(statuses);
 
-        return (
-          <li
-            key={label}
-            className={`import-stepper__step import-stepper__step--${status}`}
-          >
-            <div className="import-stepper__row">
-              <span className="import-stepper__dot" aria-hidden>
-                {status === "done" ? "✓" : index + 1}
-              </span>
-              {index < STEPS.length - 1 && (
-                <span
-                  className={`import-stepper__line${lineFilled ? " import-stepper__line--done" : ""}`}
-                  aria-hidden
-                />
-              )}
-            </div>
-            <span className="import-stepper__label">{label}</span>
-          </li>
-        );
-      })}
-    </ol>
+  return (
+    <div className="import-stepper" aria-label="Import adımları">
+      <StepperGroup
+        title="İndir"
+        labels={GUIDE_STEPS}
+        statuses={statuses}
+        startIndex={0}
+        state={groups.indir}
+      />
+      <StepperGroup
+        title="Yükle"
+        labels={UPLOAD_STEPS}
+        statuses={statuses}
+        startIndex={3}
+        state={groups.yukle}
+      />
+    </div>
   );
 }
 
 export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
-  const [phase, setPhase] = useState<Phase>("pick");
+  const [phase, setPhase] = useState<Phase>("disclaimer");
   const [file, setFile] = useState<File | null>(null);
   const [upload, setUpload] = useState<ImportUploadResponse | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -82,6 +168,7 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
 
   const busy = uploading || phase === "processing" || committing;
   const statuses = stepStatuses(phase, Boolean(file), uploading);
+  const guideOpen = isGuidePhase(phase);
 
   async function handleUpload() {
     if (!file || uploading) return;
@@ -163,6 +250,10 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
     }
   }
 
+  function goToImport() {
+    setPhase("pick");
+  }
+
   return (
     <div
       className="modal-backdrop"
@@ -170,7 +261,7 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
       onClick={busy ? undefined : onClose}
     >
       <div
-        className="modal modal--import"
+        className={`modal modal--import${guideOpen ? " modal--import-guide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-dialog-title"
@@ -194,6 +285,10 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
         <ImportStepper statuses={statuses} />
 
         <div className="import-dialog__body">
+          {phase === "disclaimer" && <DisclaimerStep />}
+          {phase === "edevlet" && <EdevletOpenStep />}
+          {phase === "exportDemo" && <ExportDemoStep />}
+
           {(phase === "pick" || phase === "uploaded") && (
             <>
               {error && phase === "pick" && (
@@ -292,15 +387,82 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
             İptal
           </button>
 
+          {phase === "disclaimer" && (
+            <>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={goToImport}
+              >
+                Atla
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => setPhase("edevlet")}
+              >
+                Devam
+              </button>
+            </>
+          )}
+
+          {phase === "edevlet" && (
+            <>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setPhase("disclaimer")}
+              >
+                Geri
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => setPhase("exportDemo")}
+              >
+                Devam
+              </button>
+            </>
+          )}
+
+          {phase === "exportDemo" && (
+            <>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setPhase("edevlet")}
+              >
+                Geri
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={goToImport}
+              >
+                Dosya seç
+              </button>
+            </>
+          )}
+
           {phase === "pick" && (
-            <button
-              type="button"
-              className="btn btn--upload"
-              onClick={() => void handleUpload()}
-              disabled={!file || uploading}
-            >
-              {uploading ? "…" : "Yükle"}
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setPhase("disclaimer")}
+                disabled={uploading}
+              >
+                Başa dön
+              </button>
+              <button
+                type="button"
+                className="btn btn--upload"
+                onClick={() => void handleUpload()}
+                disabled={!file || uploading}
+              >
+                {uploading ? "…" : "Yükle"}
+              </button>
+            </>
           )}
 
           {phase === "uploaded" && (
