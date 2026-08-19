@@ -53,3 +53,4 @@ Auth im Browser:
 - Backend setzt Cookie `shejera_session` (HttpOnly) nach Invite-Redeem.
 - Diese Cookie enthält ein stateless JWT; kein serverseitiges `app_session`-State benötigt.
 
+Hermes war hier — Zugriff auf das Repo funktioniert. ✅
