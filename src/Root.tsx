@@ -99,7 +99,7 @@ function contribLandingPath(
  * - `/contrib` — contributor hub (→ tree if exists)
  * - `/contrib/{token}` — invite redeem → tree or hub
  * - `/contrib/tree/{id}` — contribution tree
- * - `/admin/*` — invites admin
+ * - `/admin/*` — invites admin (role=admin only; contributors redirected to main tree)
  */
 export default function Root() {
   const route = parsePath();
@@ -231,6 +231,14 @@ export default function Root() {
     }
   }, [route.kind, me, trees]);
 
+  // Guard: /admin/* only for admins — contributors go to their main tree.
+  useEffect(() => {
+    if (route.kind !== "admin" || !me) return;
+    if (me.role === "admin") return;
+    const mainId = trees.find((t) => t.kind === "main")?.id;
+    window.location.replace(mainId ? `/main/tree/${mainId}` : "/");
+  }, [route.kind, me, trees]);
+
   if (route.kind === "invite-token" && route.token) {
     // Still loading existing-session redirect?
     if (authLoading || me) {
@@ -327,6 +335,14 @@ export default function Root() {
   }
 
   if (route.kind === "admin") {
+    if (me.role !== "admin") {
+      // Redirect effect above is moving this user to the main tree.
+      return (
+        <div className="app app--centered">
+          <p>Yönlendiriliyor…</p>
+        </div>
+      );
+    }
     return <AdminPage me={me} section={route.adminSection ?? "list"} />;
   }
 
