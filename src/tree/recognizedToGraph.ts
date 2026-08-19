@@ -36,6 +36,7 @@ export function recognizedPeopleToIndividuals(
     isLiving: !person.deathDate,
     birthDate: person.birthDate ?? null,
     deathDate: person.deathDate ?? null,
+    birthPlace: person.birthPlace ?? null,
   }));
 }
 

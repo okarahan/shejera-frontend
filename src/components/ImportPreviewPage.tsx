@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { RecognizedTree } from "../api/types";
-import { FamilyTree, measureFamilyTreeSize } from "../tree/FamilyTree";
-import { TreeCanvas } from "../tree/TreeCanvas";
-import { buildRecognizedTreeGraph } from "../tree/recognizedToGraph";
-import { TreeZoomControls } from "../tree/TreeZoomControls";
-import { useTreeCanvas, ZOOM_STEP } from "../tree/useZoom";
+import { FamilyTree } from "../tree/FamilyTree";
+import {
+  recognizedFamiliesToFamilies,
+  recognizedPeopleToIndividuals,
+} from "../tree/recognizedToGraph";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 interface ImportPreviewPageProps {
@@ -25,19 +25,6 @@ export function ImportPreviewPage({
   const [committing, setCommitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const treeAreaRef = useRef<HTMLDivElement>(null);
-  const {
-    zoom,
-    pan,
-    setPan,
-    zoomIn,
-    zoomOut,
-    zoomToPoint,
-    resetView,
-    applyFitIfNeeded,
-    markUserAdjusted,
-    suppressClickRef,
-  } = useTreeCanvas(1);
 
   useEffect(() => {
     setLoading(true);
@@ -50,58 +37,15 @@ export function ImportPreviewPage({
       .finally(() => setLoading(false));
   }, []);
 
-  const graph = useMemo(
-    () => (tree ? buildRecognizedTreeGraph(tree) : null),
+  const individuals = useMemo(
+    () => (tree ? recognizedPeopleToIndividuals(tree.people) : []),
     [tree],
   );
-
-  const treeSize = useMemo(
-    () => (graph ? measureFamilyTreeSize(graph, "root") : { width: 0, height: 0 }),
-    [graph],
-  );
-
-  useEffect(() => {
-    const el = treeAreaRef.current;
-    if (!el || !graph || graph.nodes.length === 0) return;
-
-    const updateFit = () => {
-      applyFitIfNeeded(
-        treeSize.width,
-        treeSize.height,
-        el.clientWidth,
-        el.clientHeight,
-      );
-    };
-
-    updateFit();
-    const observer = new ResizeObserver(updateFit);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [applyFitIfNeeded, graph, treeSize.height, treeSize.width]);
-
-  const handleResetZoom = useCallback(() => {
-    const el = treeAreaRef.current;
-    if (!el) return;
-    resetView(treeSize.width, treeSize.height, el.clientWidth, el.clientHeight);
-  }, [resetView, treeSize.height, treeSize.width]);
-
-  const handleZoomIn = useCallback(() => {
-    const el = treeAreaRef.current;
-    if (!el) {
-      zoomIn();
-      return;
-    }
-    zoomToPoint(el.clientWidth / 2, el.clientHeight / 2, zoom + ZOOM_STEP);
-  }, [zoom, zoomIn, zoomToPoint]);
-
-  const handleZoomOut = useCallback(() => {
-    const el = treeAreaRef.current;
-    if (!el) {
-      zoomOut();
-      return;
-    }
-    zoomToPoint(el.clientWidth / 2, el.clientHeight / 2, zoom - ZOOM_STEP);
-  }, [zoom, zoomOut, zoomToPoint]);
+  const families = useMemo(() => {
+    if (!tree) return [];
+    const peopleById = new Map(tree.people.map((p) => [p.tempId, p]));
+    return recognizedFamiliesToFamilies(tree.families, peopleById);
+  }, [tree]);
 
   async function handleCommit() {
     if (saved || committing) return;
@@ -157,40 +101,22 @@ export function ImportPreviewPage({
       {loading && <p className="import-preview__status">Yükleniyor…</p>}
       {error && <p className="person-form__error">{error}</p>}
 
-      {!loading && !error && graph && graph.nodes.length === 0 && (
+      {!loading && !error && individuals.length === 0 && (
         <p className="muted import-preview__status">
           Önizlenecek kişi bulunamadı.
         </p>
       )}
 
-      {graph && graph.nodes.length > 0 && (
+      {individuals.length > 0 && (
         <div className="import-preview__tree-wrap">
-          <TreeZoomControls
-            zoom={zoom}
-            onZoomIn={handleZoomIn}
-            onZoomOut={handleZoomOut}
-            onReset={handleResetZoom}
-          />
-          <TreeCanvas
-            viewportRef={treeAreaRef}
-            className="import-preview__tree"
-            zoom={zoom}
-            pan={pan}
-            onPanChange={setPan}
-            onZoomToPoint={zoomToPoint}
-            onUserInteract={markUserAdjusted}
-            suppressClickRef={suppressClickRef}
-            contentWidth={treeSize.width}
-            contentHeight={treeSize.height}
-          >
+          <div className="import-preview__tree">
             <FamilyTree
-              graph={graph}
-              selectedId={null}
-              focusId="root"
-              suppressClickRef={suppressClickRef}
-              onSelect={() => {}}
+              individuals={individuals}
+              families={families}
+              canWrite={false}
+              initialMainId="root"
             />
-          </TreeCanvas>
+          </div>
         </div>
       )}
 

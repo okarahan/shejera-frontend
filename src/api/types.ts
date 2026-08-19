@@ -19,6 +19,7 @@ export interface Individual {
   biography?: string | null;
   birthDate?: string | null;
   deathDate?: string | null;
+  birthPlace?: string | null;
 }
 
 export interface CreateIndividualRequest {
@@ -29,6 +30,7 @@ export interface CreateIndividualRequest {
   biography?: string;
   birthDate?: string;
   deathDate?: string;
+  birthPlace?: string;
 }
 
 export interface UpdateIndividualRequest {
@@ -39,6 +41,7 @@ export interface UpdateIndividualRequest {
   biography?: string;
   birthDate?: string;
   deathDate?: string;
+  birthPlace?: string;
 }
 
 export interface Spouse {

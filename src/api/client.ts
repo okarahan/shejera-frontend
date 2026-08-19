@@ -166,6 +166,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  deleteFamily: (id: string) =>
+    request<void>(`/families/${id}`, { method: "DELETE" }),
+
   getImportStatus: () => request<ImportStatusResponse>("/imports/status"),
 
   uploadImportImage: async (file: File): Promise<ImportUploadResponse> => {

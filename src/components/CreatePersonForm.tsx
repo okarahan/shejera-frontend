@@ -8,6 +8,7 @@ export interface PersonFormData {
   sex?: Sex;
   birthDate?: string;
   deathDate?: string;
+  birthPlace?: string;
 }
 
 interface CreatePersonFormProps {
@@ -29,6 +30,7 @@ export function CreatePersonForm({
   const [surname, setSurname] = useState(defaultSurname);
   const [birthDate, setBirthDate] = useState("");
   const [deathDate, setDeathDate] = useState("");
+  const [birthPlace, setBirthPlace] = useState("");
   const [sex, setSex] = useState<Sex | "">("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +50,7 @@ export function CreatePersonForm({
         sex: sex || undefined,
         birthDate: birthDate.trim() || undefined,
         deathDate: deathDate.trim() || undefined,
+        birthPlace: birthPlace.trim() || undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Hata");
@@ -109,6 +112,13 @@ export function CreatePersonForm({
         {deathDateValidationError && (
           <span className="person-form__field-error">{deathDateValidationError}</span>
         )}
+      </label>
+      <label className="person-form__field">
+        Doğum yeri
+        <input
+          value={birthPlace}
+          onChange={(e) => setBirthPlace(e.target.value)}
+        />
       </label>
       <label className="person-form__field">
         Cinsiyet

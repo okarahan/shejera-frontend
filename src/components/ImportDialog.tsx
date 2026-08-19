@@ -135,7 +135,7 @@ function ImportStepper({ statuses }: { statuses: StepStatus[] }) {
   const groups = groupState(statuses);
 
   return (
-    <div className="import-stepper" aria-label="Import adımları">
+    <div className="import-stepper" aria-label="İçe aktarma adımları">
       <StepperGroup
         title="İndir"
         labels={GUIDE_STEPS}

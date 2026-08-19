@@ -1,274 +1,220 @@
-import { type MutableRefObject, type ReactNode } from "react";
-import type { TreeEdge, TreeGraph } from "./buildGraph";
+import { useEffect, useRef } from "react";
+import * as f3 from "family-chart";
+import type { Datum } from "family-chart";
+import "family-chart/styles/family-chart.css";
+import type { Family, Individual } from "../api/types";
+import { shejeraCardInnerHtml } from "./shejeraCardHtml";
 import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-  buildFamilies,
-  cardCenter,
-  layoutTree,
   pickFocusPersonId,
-  type LayoutResult,
-  type Position,
-} from "./layoutTree";
-import { PersonCard } from "./PersonCard";
+  personLabelFromDatum,
+  toFamilyChartData,
+} from "./toFamilyChartData";
+import {
+  observeFamilyChartUi,
+  wireFamilyChartForm,
+  localizeFamilyChartUi,
+} from "./localizeFamilyChart";
+
+type Chart = ReturnType<typeof f3.createChart>;
+type EditTree = ReturnType<Chart["editTree"]>;
+
+const ADD_REL_LABELS = {
+  father: "Baba",
+  mother: "Anne",
+  spouse: "Eş",
+  son: "Oğul",
+  daughter: "Kız",
+};
+
+const FORM_FIELDS = [
+  { id: "first name", type: "text", label: "Ad" },
+  { id: "last name", type: "text", label: "Soyad" },
+  { id: "birthday", type: "text", label: "Doğum" },
+  { id: "death", type: "text", label: "Ölüm" },
+  { id: "birthPlace", type: "text", label: "Doğum yeri" },
+];
 
 interface FamilyTreeProps {
-  graph: TreeGraph;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  /** Pedigree focus (OCR root / central person). Defaults to pickFocusPersonId. */
-  focusId?: string | null;
-  /** Ignore click after a canvas pan drag. */
-  suppressClickRef?: MutableRefObject<boolean>;
+  individuals: Individual[];
+  families: Family[];
+  canWrite: boolean;
+  initialMainId?: string | null;
+  onCommitChanges?: (data: Datum[]) => Promise<Map<string, string> | void>;
+  onCommitError?: (message: string) => void;
 }
 
-/**
- * Classic family connectors (once per family, never parent→child separately):
- *
- *   [Father]————×————[Mother]     ← spouse bar; × = union junction
- *               |
- *        -------+-------           ← sibling bus (if >1 child)
- *        |             |
- *     [Child]       [Child]
- */
-function buildEdgePaths(
-  edges: TreeEdge[],
-  positions: Map<string, Position>,
-): ReactNode[] {
-  const paths: ReactNode[] = [];
-  const families = buildFamilies(edges);
-  const drawnSpouseKeys = new Set<string>();
-  const coveredChildren = new Set<string>();
+function showFullDepth(chart: Chart, mainId: string): void {
+  const max = chart.getMaxDepth(mainId);
+  chart.setAncestryDepth(Math.max(max.ancestry, 1));
+  chart.setProgenyDepth(Math.max(max.progeny, 1));
+}
 
-  for (const fam of families) {
-    const spousePos = fam.spouses
-      .map((id) => {
-        const pos = positions.get(id);
-        return pos ? { id, pos } : null;
-      })
-      .filter((x): x is { id: string; pos: Position } => !!x)
-      .sort((a, b) => a.pos.x - b.pos.x);
-
-    const childPos = fam.children
-      .map((id) => {
-        const pos = positions.get(id);
-        return pos ? { id, pos } : null;
-      })
-      .filter((x): x is { id: string; pos: Position } => !!x)
-      .sort((a, b) => a.pos.x - b.pos.x);
-
-    if (spousePos.length === 0) continue;
-
-    const barY =
-      spousePos.reduce((sum, s) => sum + s.pos.y, 0) / spousePos.length +
-      CARD_HEIGHT / 2;
-
-    // --- Spouse bar + union junction X ---
-    let junctionX: number;
-    if (spousePos.length >= 2) {
-      const left = spousePos[0];
-      const right = spousePos[spousePos.length - 1];
-      const x1 = left.pos.x + CARD_WIDTH;
-      const x2 = right.pos.x;
-      // Midpoint of the marriage segment (the visual “×”)
-      junctionX = (x1 + x2) / 2;
-
-      const key = [left.id, right.id].sort().join("-");
-      if (!drawnSpouseKeys.has(key)) {
-        drawnSpouseKeys.add(key);
-        paths.push(
-          <line
-            key={`spouse-${fam.id}-${key}`}
-            x1={x1}
-            y1={barY}
-            x2={x2}
-            y2={barY}
-            className="tree-edge tree-edge--spouse"
-          />,
-        );
-      }
-    } else {
-      junctionX = spousePos[0].pos.x + CARD_WIDTH / 2;
-    }
-
-    if (childPos.length === 0) continue;
-
-    const childTop = Math.min(...childPos.map((c) => c.pos.y));
-    if (childTop <= barY + 8) continue;
-
-    const busY = barY + Math.min(Math.max((childTop - barY) * 0.45, 40), childTop - barY - 20);
-
-    // Stem from the couple union down to the sibling bus (forms the cross on the spouse bar)
-    paths.push(
-      <path
-        key={`stem-${fam.id}`}
-        d={`M ${junctionX} ${barY} L ${junctionX} ${busY}`}
-        className="tree-edge tree-edge--parent"
-        fill="none"
-      />,
-    );
-
-    const childCenters = childPos.map((c) => c.pos.x + CARD_WIDTH / 2);
-    const busLeft = Math.min(junctionX, ...childCenters);
-    const busRight = Math.max(junctionX, ...childCenters);
-
-    if (childPos.length > 1 || busLeft !== busRight) {
-      paths.push(
-        <path
-          key={`bus-${fam.id}`}
-          d={`M ${busLeft} ${busY} L ${busRight} ${busY}`}
-          className="tree-edge tree-edge--parent"
-          fill="none"
-        />,
-      );
-    }
-
-    for (const child of childPos) {
-      coveredChildren.add(child.id);
-      const cx = child.pos.x + CARD_WIDTH / 2;
-      paths.push(
-        <path
-          key={`child-${fam.id}-${child.id}`}
-          d={`M ${cx} ${busY} L ${cx} ${child.pos.y}`}
-          className="tree-edge tree-edge--parent"
-          fill="none"
-        />,
-      );
-    }
+function homePersonId(
+  individuals: Individual[],
+  families: Family[],
+  initialMainId: string | null,
+): string | null {
+  if (initialMainId && individuals.some((d) => d.id === initialMainId)) {
+    return initialMainId;
   }
-
-  // Single-parent leftovers only (never draw mother→child and father→child separately)
-  const parentsByChild = new Map<string, string[]>();
-  for (const edge of edges) {
-    if (edge.type !== "parent") continue;
-    if (coveredChildren.has(edge.to)) continue;
-    const list = parentsByChild.get(edge.to) ?? [];
-    if (!list.includes(edge.from)) list.push(edge.from);
-    parentsByChild.set(edge.to, list);
-  }
-
-  for (const [childId, parentIds] of parentsByChild) {
-    const child = positions.get(childId);
-    if (!child) continue;
-    const parents = parentIds
-      .map((id) => {
-        const pos = positions.get(id);
-        return pos ? { id, pos } : null;
-      })
-      .filter((x): x is { id: string; pos: Position } => !!x)
-      .sort((a, b) => a.pos.x - b.pos.x);
-    if (parents.length === 0) continue;
-
-    const barY =
-      parents.reduce((sum, p) => sum + p.pos.y, 0) / parents.length +
-      CARD_HEIGHT / 2;
-    let junctionX: number;
-    if (parents.length >= 2) {
-      const left = parents[0];
-      const right = parents[parents.length - 1];
-      const x1 = left.pos.x + CARD_WIDTH;
-      const x2 = right.pos.x;
-      junctionX = (x1 + x2) / 2;
-      const key = [left.id, right.id].sort().join("-");
-      if (!drawnSpouseKeys.has(key)) {
-        drawnSpouseKeys.add(key);
-        paths.push(
-          <line
-            key={`spouse-fallback-${key}`}
-            x1={x1}
-            y1={barY}
-            x2={x2}
-            y2={barY}
-            className="tree-edge tree-edge--spouse"
-          />,
-        );
-      }
-    } else {
-      junctionX = parents[0].pos.x + CARD_WIDTH / 2;
-    }
-
-    if (child.y <= barY + 8) continue;
-    const midY = barY + Math.max(28, (child.y - barY) * 0.45);
-    paths.push(
-      <path
-        key={`fallback-${childId}`}
-        d={`M ${junctionX} ${barY} L ${junctionX} ${midY} L ${cardCenter(child).x} ${midY} L ${cardCenter(child).x} ${child.y}`}
-        className="tree-edge tree-edge--parent"
-        fill="none"
-      />,
-    );
-  }
-
-  return paths;
+  return pickFocusPersonId(individuals, families);
 }
 
 export function FamilyTree({
-  graph,
-  selectedId,
-  onSelect,
-  focusId,
-  suppressClickRef,
+  individuals,
+  families,
+  canWrite,
+  initialMainId = null,
+  onCommitChanges,
+  onCommitError,
 }: FamilyTreeProps) {
-  const focus =
-    focusId ?? pickFocusPersonId(graph.nodes, graph.edges);
-  const layout: LayoutResult = layoutTree(graph.nodes, graph.edges, focus);
-  const { positions, width, height } = layout;
-  const padding = 40;
-  const svgWidth = width + padding * 2;
-  const svgHeight = height + padding * 2;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<Chart | null>(null);
+  const editRef = useRef<EditTree | null>(null);
+  const persisting = useRef(false);
+  const persistAgain = useRef(false);
+  const onCommitRef = useRef(onCommitChanges);
+  const onErrorRef = useRef(onCommitError);
+  onCommitRef.current = onCommitChanges;
+  onErrorRef.current = onCommitError;
 
-  const offsetPositions = new Map<string, Position>();
-  for (const [id, pos] of positions) {
-    offsetPositions.set(id, { x: pos.x + padding, y: pos.y + padding });
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || individuals.length === 0) return;
+
+    const data = toFamilyChartData(individuals, families);
+    const chart = f3.createChart(host, data);
+    const card = chart
+      .setOrientationVertical()
+      .setShowSiblingsOfMain(true)
+      .setSingleParentEmptyCard(false)
+      .setCardXSpacing(270)
+      .setCardYSpacing(190)
+      .setTransitionTime(400)
+      .setCardHtml();
+    card.setStyle("imageRect");
+    card.setCardInnerHtmlCreator((d) => shejeraCardInnerHtml(d));
+    card.setMiniTree(true);
+
+    const mainId = homePersonId(individuals, families, initialMainId) ?? data[0].id;
+    chart.updateMainId(mainId);
+    showFullDepth(chart, mainId);
+
+    const edit = chart
+      .editTree()
+      .setFields(FORM_FIELDS)
+      .setAddRelLabels(ADD_REL_LABELS)
+      .setLinkExistingRelConfig({
+        linkRelLabel: (d: Datum) => personLabelFromDatum(d),
+        title: "Mevcut kişiyi bağla",
+        select_placeholder: "Kişi seç",
+      })
+      .absolute();
+
+    if (canWrite) {
+      edit
+        .setEditFirst(true)
+        .setCanEdit(() => true)
+        .setCanAdd(() => ({ parent: true, spouse: true, child: true }))
+        .setCanDelete((d: Datum) => (d.rels.children ?? []).length === 0);
+      edit.setOnChange(() => {
+        void persistFromChart();
+      });
+    } else {
+      edit.setNoEdit();
+    }
+
+    edit.setOnFormCreation(({ cont, form_creator }) => {
+      if (!canWrite) {
+        localizeFamilyChartUi(cont);
+        return;
+      }
+      wireFamilyChartForm(cont, form_creator, () => edit.closeForm());
+    });
+    edit.setCardClickOpen(card);
+    chart.updateTree({ initial: true });
+    chartRef.current = chart;
+    editRef.current = edit;
+    const stopLocalize = observeFamilyChartUi(host);
+
+    async function persistFromChart() {
+      if (!onCommitRef.current || !editRef.current) return;
+      if (persisting.current) {
+        persistAgain.current = true;
+        return;
+      }
+      persisting.current = true;
+      try {
+        do {
+          persistAgain.current = false;
+          const exported = f3.formatData(editRef.current.exportData()) as Datum[];
+          const idMap = await onCommitRef.current(exported);
+          const live = chartRef.current;
+          const currentMain = live?.getMainDatum()?.id;
+          if (live && idMap && currentMain && idMap.has(currentMain)) {
+            const nextId = idMap.get(currentMain)!;
+            if (nextId !== currentMain) live.updateMainId(nextId);
+          }
+        } while (persistAgain.current);
+      } catch (err) {
+        onErrorRef.current?.(
+          err instanceof Error ? err.message : "Kaydetme başarısız",
+        );
+      } finally {
+        persisting.current = false;
+      }
+    }
+
+    return () => {
+      stopLocalize();
+      editRef.current?.destroy();
+      editRef.current = null;
+      chartRef.current = null;
+      host.innerHTML = "";
+    };
+    // Chart is created once per mount; data sync is a separate effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canWrite]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const data = toFamilyChartData(individuals, families);
+    if (data.length === 0) return;
+    chart.updateData(data);
+    let mainId = chart.getMainDatum()?.id;
+    if (!mainId || !data.some((d) => d.id === mainId)) {
+      mainId = homePersonId(individuals, families, initialMainId) ?? data[0].id;
+      chart.updateMainId(mainId);
+    }
+    showFullDepth(chart, mainId);
+    chart.updateTree({ tree_position: "inherit" });
+  }, [individuals, families, initialMainId]);
+
+  function resetView() {
+    const chart = chartRef.current;
+    if (!chart || individuals.length === 0) return;
+    const mainId =
+      homePersonId(individuals, families, initialMainId) ?? individuals[0].id;
+    chart.updateMainId(mainId);
+    showFullDepth(chart, mainId);
+    editRef.current?.closeForm();
+    chart.updateTree({ tree_position: "fit" });
   }
 
   return (
-    <div
-      className="family-tree"
-      style={{ width: svgWidth, height: svgHeight }}
-    >
-      <svg
-        className="family-tree__svg"
-        width={svgWidth}
-        height={svgHeight}
-        aria-hidden
-      >
-        {buildEdgePaths(graph.edges, offsetPositions)}
-      </svg>
-      <div className="family-tree__cards">
-        {graph.nodes.map((node) => {
-          const pos = offsetPositions.get(node.id);
-          if (!pos) return null;
-          return (
-            <PersonCard
-              key={node.id}
-              person={node.individual}
-              x={pos.x}
-              y={pos.y}
-              selected={selectedId === node.id}
-              onClick={() => {
-                if (suppressClickRef?.current) return;
-                onSelect(node.id);
-              }}
-            />
-          );
-        })}
-      </div>
+    <div className="family-chart-shell">
+      <div ref={hostRef} className="f3 f3-cont family-chart" />
+      {individuals.length > 0 && (
+        <button
+          type="button"
+          className="family-chart-reset"
+          onClick={resetView}
+          title="Tüm ağacı göster"
+        >
+          Tümünü göster
+        </button>
+      )}
     </div>
   );
-}
-
-/** Content size used by TreeCanvas fit/pan (matches FamilyTree padding). */
-export function measureFamilyTreeSize(
-  graph: TreeGraph,
-  focusId?: string | null,
-): { width: number; height: number } {
-  const focus =
-    focusId ?? pickFocusPersonId(graph.nodes, graph.edges);
-  const layout = layoutTree(graph.nodes, graph.edges, focus);
-  const padding = 40;
-  return {
-    width: layout.width + padding * 2,
-    height: layout.height + padding * 2,
-  };
 }
