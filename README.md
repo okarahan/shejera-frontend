@@ -29,7 +29,17 @@ Commit-Flags:
 - `[skip release]` — kein Tag/Image/Deploy
 - `[skip deploy]` — Tag+Image ja, Homelab-Pin nein
 
-## Produktion (Ingress)
+## Staging (PR-Deploy)
+
+Pull Requests gegen `main` triggern [`.github/workflows/staging-pr.yml`](.github/workflows/staging-pr.yml):
+
+- Image: `ghcr.io/okarahan/shejera-frontend:pr-{nr}-{sha}-staging` (PR) oder `v0.1.x-staging` (Baseline)
+- Homelab-Pin: `kubernetes/apps/shejera-staging/deployment-frontend.yaml` (Namespace `shejera-staging`)
+- URL (VPN): `https://staging.shejera.home.okarahan.arpa`
+- Bootstrap: `/contrib/staging-bootstrap`
+
+Frontend und Backend deployen unabhängig; der zuletzt gepushte offene PR pro Repo gewinnt.
+
 
 Ein Host für UI + API, z. B.:
 
